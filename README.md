@@ -24,6 +24,20 @@ python scripts/test_local.py challenges/easy/1_vector_add solution.triton.py --p
 
 The harness compares your solution against the challenge's `reference_impl` for correctness, and benchmarks performance against the PyTorch baseline.
 
+## Local Testing (CUDA)
+
+You can test a C++ CUDA kernel by first compiling it into a shared object,
+according to the challenge's `solve()` function signature.
+
+```bash
+conda install nvidia::cuda-nvcc
+
+# ... write your solution in solve.cu ...
+nvcc -arch=sm_86 -shared -o libsolve.so solve.cu
+
+python scripts/test_local.py challenges/easy/1_vector_add ./libsolve.so
+```
+
 # About LeetGPU
 This is the challenge set for [LeetGPU.com](https://leetgpu.com). We welcome contributions and bug reports!
 

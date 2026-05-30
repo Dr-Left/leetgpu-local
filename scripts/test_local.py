@@ -5,6 +5,8 @@ import argparse
 import importlib.util
 import sys
 from pathlib import Path
+import ctypes
+import signal
 
 import torch
 
@@ -32,6 +34,33 @@ def load_python_solution(solution_path: str):
     return module.solve
 
 
+def load_cuda_solution(challenge, solution_path: str):
+    """Load a solution from a CUDA shared library object and return a solve function that can be called from Python."""
+    solve_signature = challenge.get_solve_signature()
+
+    dl = ctypes.CDLL(solution_path)
+    dl.solve.restype = None
+    dl.solve.argtypes = [arg[0] for arg in solve_signature.values()]
+
+    def wrapped_solve(**test_args):
+        c_args = []
+        for arg_name, arg_type in solve_signature.items():
+            value = test_args[arg_name]
+            if isinstance(value, torch.Tensor):
+                value = ctypes.cast(value.data_ptr(), arg_type[0])
+            c_args.append(value)
+
+        # Python's SIGINT (Ctrl-C) handler doesn't work while we are executing
+        # C code. Make sure we can still interrupt the program.
+        old_sigint_handler = signal.signal(signal.SIGINT, signal.SIG_DFL)
+        try:
+            dl.solve(*c_args)
+        finally:
+            signal.signal(signal.SIGINT, old_sigint_handler)
+
+    return wrapped_solve
+
+
 def load_solution(challenge, solution_path: str, language: str):
     """Load a solution and return its solve function."""
     if language == "auto":
@@ -45,7 +74,7 @@ def load_solution(challenge, solution_path: str, language: str):
     if language == "python":
         return load_python_solution(solution_path)
     elif language == "cuda":
-        raise NotImplementedError()
+        return load_cuda_solution(challenge, solution_path)
     else:
         raise ValueError("unknown value for --language: " + language)
 
