@@ -24,8 +24,8 @@ def load_challenge(challenge_path: str):
     return module.Challenge()
 
 
-def load_solution(solution_path: str):
-    """Load Triton solution and return solve function."""
+def load_python_solution(solution_path: str):
+    """Load a solution from a Python file and return its solve function."""
     spec = importlib.util.spec_from_file_location("solution", solution_path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -125,7 +125,7 @@ def main():
     args = parser.parse_args()
 
     challenge = load_challenge(args.challenge)
-    solve = load_solution(args.solution)
+    solve = load_python_solution(args.solution)
 
     print(f"Challenge: {challenge.name}")
 
@@ -139,11 +139,11 @@ def main():
         sol, ref = run_performance_test(challenge, solve, args.iterations)
         ratio = sol["median"] / ref["median"]
 
-        print("  Solution (Triton):")
+        print("  Your solution:")
         print(f"    Min:    {sol['min']:.3f} ms")
         print(f"    Median: {sol['median']:.3f} ms")
         print(f"    Max:    {sol['max']:.3f} ms")
-        print("  Baseline (PyTorch):")
+        print("  Reference implementation:")
         print(f"    Min:    {ref['min']:.3f} ms")
         print(f"    Median: {ref['median']:.3f} ms")
         print(f"    Max:    {ref['max']:.3f} ms")
