@@ -32,6 +32,24 @@ def load_python_solution(solution_path: str):
     return module.solve
 
 
+def load_solution(challenge, solution_path: str, language: str):
+    """Load a solution and return its solve function."""
+    if language == "auto":
+        if solution_path.endswith(".py"):
+            language = "python"
+        elif solution_path.endswith(".so"):
+            language = "cuda"
+        else:
+            raise ValueError("Could not guess language from filename. Please specify --language explicitly.")
+
+    if language == "python":
+        return load_python_solution(solution_path)
+    elif language == "cuda":
+        raise NotImplementedError()
+    else:
+        raise ValueError("unknown value for --language: " + language)
+
+
 def run_functional_tests(challenge, solve_fn):
     """Run functional tests, compare against reference_impl."""
     tests = challenge.generate_functional_test()
@@ -114,6 +132,8 @@ def main():
     parser.add_argument("challenge", help="Path to challenge directory")
     parser.add_argument("solution", help="Path to Triton solution (.py)")
     parser.add_argument(
+        "--language", default="auto", help="Which language loader to use (python, cuda, or auto).")
+    parser.add_argument(
         "--functional-only", action="store_true", help="Run functional tests only"
     )
     parser.add_argument(
@@ -125,7 +145,7 @@ def main():
     args = parser.parse_args()
 
     challenge = load_challenge(args.challenge)
-    solve = load_python_solution(args.solution)
+    solve = load_solution(challenge, args.solution, args.language)
 
     print(f"Challenge: {challenge.name}")
 
