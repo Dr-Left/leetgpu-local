@@ -5,6 +5,8 @@ import argparse
 import importlib.util
 import sys
 from pathlib import Path
+import ctypes
+import signal
 
 import torch
 
@@ -24,12 +26,57 @@ def load_challenge(challenge_path: str):
     return module.Challenge()
 
 
-def load_solution(solution_path: str):
-    """Load Triton solution and return solve function."""
+def load_python_solution(solution_path: str):
+    """Load a solution from a Python file and return its solve function."""
     spec = importlib.util.spec_from_file_location("solution", solution_path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.solve
+
+
+def load_cuda_solution(challenge, solution_path: str):
+    """Load a solution from a CUDA shared library object and return a solve function that can be called from Python."""
+    solve_signature = challenge.get_solve_signature()
+
+    dl = ctypes.CDLL(solution_path)
+    dl.solve.restype = None
+    dl.solve.argtypes = [arg[0] for arg in solve_signature.values()]
+
+    def wrapped_solve(**test_args):
+        c_args = []
+        for arg_name, arg_type in solve_signature.items():
+            value = test_args[arg_name]
+            if isinstance(value, torch.Tensor):
+                value = ctypes.cast(value.data_ptr(), arg_type[0])
+            c_args.append(value)
+
+        # Python's SIGINT (Ctrl-C) handler doesn't work while we are executing
+        # C code. Make sure we can still interrupt the program.
+        old_sigint_handler = signal.signal(signal.SIGINT, signal.SIG_DFL)
+        try:
+            dl.solve(*c_args)
+        finally:
+            signal.signal(signal.SIGINT, old_sigint_handler)
+
+    return wrapped_solve
+
+
+def load_solution(challenge, solution_path: str, language: str):
+    """Load a solution and return its solve function."""
+    if language == "auto":
+        if solution_path.endswith(".py"):
+            language = "python"
+        elif solution_path.endswith(".so"):
+            language = "cuda"
+        else:
+            raise ValueError("Could not guess language from filename. Please specify --language explicitly.")
+
+    if language == "python":
+        return load_python_solution(solution_path)
+    elif language == "cuda":
+        return load_cuda_solution(challenge, solution_path)
+    else:
+        raise ValueError("unknown value for --language: " + language)
 
 
 def run_functional_tests(challenge, solve_fn):
@@ -114,6 +161,8 @@ def main():
     parser.add_argument("challenge", help="Path to challenge directory")
     parser.add_argument("solution", help="Path to Triton solution (.py)")
     parser.add_argument(
+        "--language", default="auto", help="Which language loader to use (python, cuda, or auto).")
+    parser.add_argument(
         "--functional-only", action="store_true", help="Run functional tests only"
     )
     parser.add_argument(
@@ -125,7 +174,7 @@ def main():
     args = parser.parse_args()
 
     challenge = load_challenge(args.challenge)
-    solve = load_solution(args.solution)
+    solve = load_solution(challenge, args.solution, args.language)
 
     print(f"Challenge: {challenge.name}")
 
@@ -139,11 +188,11 @@ def main():
         sol, ref = run_performance_test(challenge, solve, args.iterations)
         ratio = sol["median"] / ref["median"]
 
-        print("  Solution (Triton):")
+        print("  Your solution:")
         print(f"    Min:    {sol['min']:.3f} ms")
         print(f"    Median: {sol['median']:.3f} ms")
         print(f"    Max:    {sol['max']:.3f} ms")
-        print("  Baseline (PyTorch):")
+        print("  Reference implementation:")
         print(f"    Min:    {ref['min']:.3f} ms")
         print(f"    Median: {ref['median']:.3f} ms")
         print(f"    Max:    {ref['max']:.3f} ms")
